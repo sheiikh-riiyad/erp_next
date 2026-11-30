@@ -2,7 +2,12 @@
 
 import Link from "next/link";
 import { useState } from "react";
+import type { FormEvent } from "react";
+import { getErpApi, getErrorMessage } from "../lib/erp-api";
+import { useErpBusinessLists } from "../lib/use-erp-business-lists";
 import TodayDateInput from "../import-paddy/today-date-input";
+import ActionFeedback from "../components/action-feedback";
+import { notifyActionAlert } from "../components/action-alert";
 
 type PurchaseLine = {
   id: number;
@@ -17,11 +22,17 @@ const money = (amount: number) => `৳ ${amount.toLocaleString("en-BD", {
   maximumFractionDigits: 2,
 })}`;
 
-export default function PurchaseEntryForm() {
+export default function PurchaseEntryForm({ embedded = false }: { embedded?: boolean }) {
   const [lines, setLines] = useState<PurchaseLine[]>([
     { id: 0, product: "", unitCost: "", quantity: "1", description: "" },
   ]);
   const [nextId, setNextId] = useState(1);
+  const { lists, error: listsError } = useErpBusinessLists();
+  const [saveError, setSaveError] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [amountPaid, setAmountPaid] = useState("");
+  const [saveConfirmation, setSaveConfirmation] = useState("");
+  const [saved, setSaved] = useState(false);
 
   const updateLine = (id: number, patch: Partial<PurchaseLine>) => {
     setLines((currentLines) =>
@@ -52,10 +63,74 @@ export default function PurchaseEntryForm() {
     return { ...line, total };
   });
   const grandTotal = calculatedLines.reduce((sum, line) => sum + line.total, 0);
+  const paidAmount = amountPaid === "" || !Number.isFinite(Number(amountPaid))
+    ? 0
+    : Number(amountPaid);
+  const amountDue = Math.max(0, grandTotal - paidAmount);
+
+  const savePurchase = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const submitter = event.nativeEvent instanceof SubmitEvent ? event.nativeEvent.submitter : null;
+    const addMore = submitter instanceof HTMLButtonElement && submitter.value === "add-more";
+    const values = new FormData(form);
+    setSaving(true);
+    setSaveError("");
+    try {
+      const items = await Promise.all(lines.map(async (line, index) => {
+        const files = values.getAll(`items[${index}][media]`).filter((value): value is File => value instanceof File && value.size > 0);
+        const attachments = await Promise.all(files.map(async (file) => {
+          if (file.size > 10 * 1024 * 1024) throw new Error(`${file.name} exceeds the 10 MB limit.`);
+          const bytes = new Uint8Array(await file.arrayBuffer());
+          let binary = "";
+          for (let offset = 0; offset < bytes.length; offset += 0x8000) {
+            binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
+          }
+          return { name: file.name, mimeType: file.type, dataBase64: btoa(binary) };
+        }));
+        return {
+          productName: line.product,
+          unitCost: Number(line.unitCost),
+          quantity: Number(line.quantity),
+          description: line.description,
+          attachments,
+        };
+      }));
+      const supplierName = String(values.get("supplier") ?? "").trim();
+      const purchase = await getErpApi().createPurchase({
+        supplierName,
+        category: String(values.get("purchaseCategory") ?? ""),
+        purchaseDate: String(values.get("purchaseDate") ?? ""),
+        reference: String(values.get("reference") ?? ""),
+        notes: String(values.get("notes") ?? ""),
+        paymentMethodId: values.get("paymentMethod") ? Number(values.get("paymentMethod")) : undefined,
+        amountPaid: values.get("amountPaid") ? Number(values.get("amountPaid")) : "",
+        items,
+      });
+      const confirmation = `Purchase #${purchase.id} for ${supplierName} saved. Total: ${money(purchase.total)}, paid: ${money(purchase.amountPaid)}, remaining due: ${money(purchase.amountDue ?? amountDue)}. The form is clear and ready for another purchase.`;
+      setSaveConfirmation(confirmation);
+      form.reset();
+      setLines([{ id: 0, product: "", unitCost: "", quantity: "1", description: "" }]);
+      setNextId(1);
+      setAmountPaid("");
+      if (addMore) {
+        setSaved(false);
+      } else {
+        setSaved(true);
+      }
+    } catch (error) {
+      setSaveError(getErrorMessage(error));
+      notifyActionAlert({ type: "error", title: "Could not save purchase", message: getErrorMessage(error) });
+    } finally {
+      setSaving(false);
+    }
+  };
 
   return (
-    <div className="import-shell">
-      <main className="import-content">
+    <div className={embedded ? "outgoing-embedded-form" : "import-shell"}>
+      <main className={embedded ? "outgoing-embedded-main" : "import-content"}>
+        {!embedded && (
+          <>
         <nav className="import-breadcrumb" aria-label="Breadcrumb">
           <Link href="/">Dashboard</Link>
           <span aria-hidden="true">/</span>
@@ -73,8 +148,29 @@ export default function PurchaseEntryForm() {
           </div>
           <span className="entry-status"><span /> New purchase</span>
         </div>
+          </>
+        )}
 
-        <form className="sales-form-layout">
+        <form
+          className="sales-form-layout"
+          onChange={() => {
+            setSaved(false);
+            setSaveConfirmation("");
+            setSaveError("");
+          }}
+          onSubmit={savePurchase}
+        >
+          {(listsError || saveError) && <p className="company-logo-error import-field-full" role="alert">{saveError || listsError}</p>}
+          {saveConfirmation && (
+            <ActionFeedback
+              dismissLabel="Close message"
+              href="/purchase/records"
+              hrefLabel="View purchase records"
+              message={saveConfirmation}
+              onDismiss={() => setSaveConfirmation("")}
+              title="Purchase saved"
+            />
+          )}
           <div className="sales-form-main">
             <section className="import-form-card" aria-labelledby="purchase-supplier-heading">
               <div className="form-section-heading">
@@ -89,21 +185,25 @@ export default function PurchaseEntryForm() {
                   <span>Purchase category <span className="required-mark">*</span></span>
                   <select defaultValue="" name="purchaseCategory" required>
                     <option disabled value="">Select a category</option>
-                    <option value="paddy">Paddy</option>
-                    <option value="rice">Rice</option>
-                    <option value="packaging">Packaging</option>
-                    <option value="equipment">Equipment</option>
-                    <option value="other">Other</option>
+                    {(lists?.expenseCategories ?? []).map((category) => (
+                      <option key={category.id} value={category.name}>{category.name}</option>
+                    ))}
                   </select>
                 </label>
                 <label className="import-field">
                   <span>Supplier name <span className="required-mark">*</span></span>
-                  <select defaultValue="" name="supplier" required>
-                    <option disabled value="">Select a supplier</option>
-                    <option value="temporary-supplier-1">Temporary Supplier 1</option>
-                    <option value="temporary-supplier-2">Temporary Supplier 2</option>
-                    <option value="temporary-supplier-3">Temporary Supplier 3</option>
-                  </select>
+                  <input
+                    autoComplete="off"
+                    list="purchase-supplier-suggestions"
+                    name="supplier"
+                    placeholder="Select or enter a supplier name"
+                    required
+                  />
+                  <datalist id="purchase-supplier-suggestions">
+                    {(lists?.suppliers ?? []).map((supplier) => (
+                      <option key={supplier.id} value={supplier.name} />
+                    ))}
+                  </datalist>
                 </label>
                 <label className="import-field">
                   <span>Purchase date <span className="required-mark">*</span></span>
@@ -231,17 +331,25 @@ export default function PurchaseEntryForm() {
                   <span>Payment method</span>
                   <select defaultValue="" name="paymentMethod">
                     <option value="">Select method</option>
-                    <option value="cash">Cash</option>
-                    <option value="bank">Bank transfer</option>
-                    <option value="mobile">Mobile banking</option>
-                    <option value="credit">Credit / unpaid</option>
+                    {(lists?.paymentMethods ?? []).map((method) => (
+                      <option key={method.id} value={method.id}>{method.name}</option>
+                    ))}
                   </select>
                 </label>
                 <label className="import-field">
                   <span>Amount paid <span className="optional-label">Optional</span></span>
                   <div className="input-with-prefix">
                     <span>৳</span>
-                    <input min="0" name="amountPaid" placeholder="0.00" step="0.01" type="number" />
+                    <input
+                      max={grandTotal}
+                      min="0"
+                      name="amountPaid"
+                      onChange={(event) => setAmountPaid(event.target.value)}
+                      placeholder="0.00"
+                      step="0.01"
+                      type="number"
+                      value={amountPaid}
+                    />
                   </div>
                 </label>
                 <label className="import-field import-field-full">
@@ -255,12 +363,14 @@ export default function PurchaseEntryForm() {
               <Link className="secondary-button" href="/">Cancel</Link>
               <div className="save-action-group">
                 <div className="save-action-buttons">
-                  <button className="primary-button" disabled type="button">Save purchase</button>
-                  <button className="secondary-button save-more-button" disabled type="button">
+                  <button className="primary-button" disabled={saving || !lists || saved} name="saveAction" type="submit" value="save">
+                    {saving ? "Saving…" : saved ? "Purchase saved" : "Save purchase"}
+                  </button>
+                  <button className="secondary-button save-more-button" disabled={saving || !lists || saved} name="saveAction" type="submit" value="add-more">
                     Save Purchase and Add More
                   </button>
                 </div>
-                <span>Saving will be connected in the next step.</span>
+                <span>Purchase details are saved to this computer.</span>
               </div>
             </div>
           </div>
@@ -284,6 +394,14 @@ export default function PurchaseEntryForm() {
             <div className="sale-grand-total">
               <span>Total purchase</span>
               <strong>{money(grandTotal)}</strong>
+            </div>
+            <div className="sale-summary-line">
+              <span>Amount paid</span>
+              <strong>{money(paidAmount)}</strong>
+            </div>
+            <div className="sale-grand-total">
+              <span>Remaining due</span>
+              <strong>{money(amountDue)}</strong>
             </div>
             <div className="summary-help">
               <span aria-hidden="true">✓</span>

@@ -2,7 +2,12 @@
 
 import Link from "next/link";
 import { useState } from "react";
+import type { FormEvent } from "react";
+import { getErpApi, getErrorMessage } from "../lib/erp-api";
+import { useErpBusinessLists } from "../lib/use-erp-business-lists";
 import TodayDateInput from "../import-paddy/today-date-input";
+import ActionFeedback from "../components/action-feedback";
+import { notifyActionAlert } from "../components/action-alert";
 
 type SaleType = "product" | "service";
 
@@ -17,20 +22,8 @@ type SaleLine = {
   id: number;
   type: SaleType | "";
   itemId: string;
+  unitCost: string;
   quantity: string;
-};
-
-const saleOptions: Record<SaleType, SaleOption[]> = {
-  product: [
-    { id: "sample-rice-25kg", name: "Sample Rice (25 kg bag)", unit: "bag", price: 1800 },
-    { id: "sample-rice-50kg", name: "Sample Rice (50 kg bag)", unit: "bag", price: 3450 },
-    { id: "sample-bran", name: "Sample Rice Bran", unit: "kg", price: 42 },
-  ],
-  service: [
-    { id: "sample-milling", name: "Sample Paddy Milling", unit: "maund", price: 120 },
-    { id: "sample-delivery", name: "Sample Local Delivery", unit: "service", price: 250 },
-    { id: "sample-storage", name: "Sample Storage", unit: "day", price: 50 },
-  ],
 };
 
 const money = (amount: number) => `৳ ${amount.toLocaleString("en-BD", {
@@ -40,9 +33,22 @@ const money = (amount: number) => `৳ ${amount.toLocaleString("en-BD", {
 
 export default function SalesEntryForm() {
   const [lines, setLines] = useState<SaleLine[]>([
-    { id: 0, type: "", itemId: "", quantity: "1" },
+    { id: 0, type: "", itemId: "", unitCost: "", quantity: "1" },
   ]);
   const [nextId, setNextId] = useState(1);
+  const { lists, error: listsError } = useErpBusinessLists();
+  const [saveError, setSaveError] = useState("");
+  const [saveSuccess, setSaveSuccess] = useState<{ title: string; message: string } | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  const saleOptions: Record<SaleType, SaleOption[]> = {
+    product: (lists?.products ?? []).map((item) => ({
+      id: String(item.id), name: item.name, unit: item.unit, price: item.unitPrice,
+    })),
+    service: (lists?.services ?? []).map((item) => ({
+      id: String(item.id), name: item.name, unit: item.unit, price: item.unitPrice,
+    })),
+  };
 
   const updateLine = (id: number, patch: Partial<SaleLine>) => {
     setLines((currentLines) =>
@@ -53,7 +59,7 @@ export default function SalesEntryForm() {
   const addLine = () => {
     setLines((currentLines) => [
       ...currentLines,
-      { id: nextId, type: "", itemId: "", quantity: "1" },
+      { id: nextId, type: "", itemId: "", unitCost: "", quantity: "1" },
     ]);
     setNextId((currentId) => currentId + 1);
   };
@@ -67,13 +73,56 @@ export default function SalesEntryForm() {
       ? saleOptions[line.type].find((item) => item.id === line.itemId)
       : undefined;
     const quantity = Number(line.quantity);
+    const unitCost = Number(line.unitCost);
     const total = option && Number.isFinite(quantity) && quantity > 0
-      ? option.price * quantity
+      && Number.isFinite(unitCost) && unitCost >= 0
+      ? unitCost * quantity
       : 0;
 
     return { ...line, option, total };
   });
   const grandTotal = calculatedLines.reduce((sum, line) => sum + line.total, 0);
+
+  const saveSale = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const values = new FormData(form);
+    setSaving(true);
+    setSaveError("");
+    setSaveSuccess(null);
+    try {
+      const customerName = String(values.get("customer") ?? "").trim();
+      const sale = await getErpApi().createSale({
+        customerName,
+        saleDate: String(values.get("saleDate") ?? ""),
+        reference: String(values.get("reference") ?? ""),
+        notes: String(values.get("notes") ?? ""),
+        paymentMethodId: values.get("paymentMethod") ? Number(values.get("paymentMethod")) : undefined,
+        amountReceived: values.get("amountReceived") ? Number(values.get("amountReceived")) : "",
+        items: lines.map((line) => {
+          if (!line.type || !line.itemId) throw new Error("Select an item for every sale line.");
+          return {
+            type: line.type,
+            itemId: Number(line.itemId),
+            unitPrice: Number(line.unitCost),
+            quantity: Number(line.quantity),
+          };
+        }),
+      });
+      setSaveSuccess({
+        title: "Sale saved",
+        message: `Sale #${sale.id} for ${customerName || "walk-in customer"} was recorded. Total: ${money(grandTotal)}. The form is clear and ready for another sale.`,
+      });
+      form.reset();
+      setLines([{ id: 0, type: "", itemId: "", unitCost: "", quantity: "1" }]);
+      setNextId(1);
+    } catch (error) {
+      setSaveError(getErrorMessage(error));
+      notifyActionAlert({ type: "error", title: "Could not save sale", message: getErrorMessage(error) });
+    } finally {
+      setSaving(false);
+    }
+  };
 
   return (
     <div className="import-shell">
@@ -96,7 +145,21 @@ export default function SalesEntryForm() {
           <span className="entry-status"><span /> New sale</span>
         </div>
 
-        <form className="sales-form-layout">
+        <form
+          className="sales-form-layout"
+          onChange={() => setSaveSuccess(null)}
+          onSubmit={saveSale}
+        >
+          {(listsError || saveError) && <p className="company-logo-error import-field-full" role="alert">{saveError || listsError}</p>}
+          {saveSuccess && (
+            <ActionFeedback
+              href="/sales/records"
+              hrefLabel="View sales records"
+              message={saveSuccess.message}
+              onDismiss={() => setSaveSuccess(null)}
+              title={saveSuccess.title}
+            />
+          )}
           <div className="sales-form-main">
             <section className="import-form-card" aria-labelledby="sale-customer-heading">
               <div className="form-section-heading">
@@ -109,7 +172,17 @@ export default function SalesEntryForm() {
               <div className="import-fields-grid">
                 <label className="import-field">
                   <span>Customer name</span>
-                  <input autoComplete="name" name="customer" placeholder="Enter customer name" />
+                  <input
+                    autoComplete="off"
+                    list="sale-customer-suggestions"
+                    name="customer"
+                    placeholder="Select or enter a customer name"
+                  />
+                  <datalist id="sale-customer-suggestions">
+                    {(lists?.suppliers ?? []).map((supplier) => (
+                      <option key={supplier.id} value={supplier.name} />
+                    ))}
+                  </datalist>
                 </label>
                 <label className="import-field">
                   <span>Sale date</span>
@@ -155,7 +228,7 @@ export default function SalesEntryForm() {
                           onChange={(event) => {
                             const type = event.target.value;
                             if (type === "" || type === "product" || type === "service") {
-                              updateLine(line.id, { type, itemId: "" });
+                              updateLine(line.id, { type, itemId: "", unitCost: "" });
                             }
                           }}
                           required
@@ -171,7 +244,16 @@ export default function SalesEntryForm() {
                         <select
                           disabled={!line.type}
                           name={`items[${index}][item]`}
-                          onChange={(event) => updateLine(line.id, { itemId: event.target.value })}
+                          onChange={(event) => {
+                            const itemId = event.target.value;
+                            const option = line.type
+                              ? saleOptions[line.type].find((item) => item.id === itemId)
+                              : undefined;
+                            updateLine(line.id, {
+                              itemId,
+                              unitCost: option ? String(option.price) : "",
+                            });
+                          }}
                           required
                           value={line.itemId}
                         >
@@ -187,10 +269,15 @@ export default function SalesEntryForm() {
                           <span>৳</span>
                           <input
                             aria-label={`Unit cost for sale item ${index + 1}`}
+                            disabled={!line.option}
+                            min="0"
                             name={`items[${index}][unitCost]`}
-                            placeholder="Select an item"
-                            readOnly
-                            value={line.option ? line.option.price.toFixed(2) : ""}
+                            onChange={(event) => updateLine(line.id, { unitCost: event.target.value })}
+                            placeholder={line.option ? "Enter unit cost" : "Select an item"}
+                            required={Boolean(line.option)}
+                            step="0.01"
+                            type="number"
+                            value={line.unitCost}
                           />
                         </div>
                       </label>
@@ -235,17 +322,16 @@ export default function SalesEntryForm() {
                   <span>Payment method</span>
                   <select defaultValue="" name="paymentMethod">
                     <option value="">Select method</option>
-                    <option value="cash">Cash</option>
-                    <option value="bank">Bank transfer</option>
-                    <option value="mobile">Mobile banking</option>
-                    <option value="credit">Credit / unpaid</option>
+                    {(lists?.paymentMethods ?? []).map((method) => (
+                      <option key={method.id} value={method.id}>{method.name}</option>
+                    ))}
                   </select>
                 </label>
                 <label className="import-field">
                   <span>Amount received <span className="optional-label">Optional</span></span>
                   <div className="input-with-prefix">
                     <span>৳</span>
-                    <input min="0" name="amountReceived" placeholder="0.00" step="0.01" type="number" />
+                    <input max={grandTotal} min="0" name="amountReceived" placeholder="0.00" step="0.01" type="number" />
                   </div>
                 </label>
                 <label className="import-field import-field-full">
@@ -259,12 +345,14 @@ export default function SalesEntryForm() {
               <Link className="secondary-button" href="/">Cancel</Link>
               <div className="save-action-group">
                 <div className="save-action-buttons">
-                  <button className="primary-button" disabled type="button">Save sale</button>
-                  <button className="secondary-button save-more-button" disabled type="button">
+                  <button className="primary-button" disabled={saving || !lists} name="saveAction" type="submit" value="save">
+                    {saving ? "Saving…" : "Save sale"}
+                  </button>
+                  <button className="secondary-button save-more-button" disabled={saving || !lists} name="saveAction" type="submit" value="add-more">
                     Save Sale and Add More
                   </button>
                 </div>
-                <span>Saving will be connected in the next step.</span>
+                <span>Sale details are saved to this computer.</span>
               </div>
             </div>
           </div>
@@ -291,7 +379,7 @@ export default function SalesEntryForm() {
             </div>
             <div className="summary-help">
               <span aria-hidden="true">✓</span>
-              <p>Product and service prices are temporary examples and can be replaced with your actual items.</p>
+              <p>Product and service prices come from your company profile lists.</p>
             </div>
           </aside>
         </form>

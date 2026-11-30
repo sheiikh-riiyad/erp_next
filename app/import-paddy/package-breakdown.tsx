@@ -68,7 +68,7 @@ export default function PackageBreakdown() {
                 <label className="import-field">
                   <span>Package quantity <span className="required-mark">*</span></span>
                   <input
-                    min="0"
+                    min="1"
                     name={`packages[${index}][quantity]`}
                     onChange={(event) => updatePackage(packageLine.id, "quantity", event.target.value)}
                     placeholder="Enter quantity"

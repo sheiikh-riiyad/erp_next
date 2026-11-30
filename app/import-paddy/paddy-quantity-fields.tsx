@@ -29,7 +29,7 @@ export default function PaddyQuantityFields() {
       <label className="import-field">
         <span>Quantity <span className="required-mark">*</span></span>
         <input
-          min="0"
+          min="0.01"
           name="quantity"
           onChange={(event) => setQuantity(event.target.value)}
           placeholder="0.00"

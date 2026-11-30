@@ -2,12 +2,54 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { COMPANY_PROFILE_UPDATED_EVENT, getErpApi, getErrorMessage } from "../lib/erp-api";
 import { menuItems } from "../navigation-items";
+
+const quickLinks = [
+  { label: "Import Paddy", href: "/import-paddy/records" },
+  { label: "Sales", href: "/sales/records" },
+  { label: "Purchase", href: "/purchase/records" },
+  { label: "Expenses", href: "/expense/records" },
+  { label: "Contacts", href: "/contacts" },
+];
 
 export default function ErpNavigation() {
   const [menuOpen, setMenuOpen] = useState(false);
+  const [companyName, setCompanyName] = useState("Your Company Name");
+  const [profileError, setProfileError] = useState("");
   const pathname = usePathname();
+
+  useEffect(() => {
+    let active = true;
+    const loadCompanyName = () => {
+      getErpApi().getCompanyProfile()
+        .then((profile) => {
+          if (!active) return;
+          setCompanyName(profile.name.trim() || "Company name not set");
+          setProfileError("");
+        })
+        .catch((error: unknown) => {
+          if (active) setProfileError(getErrorMessage(error));
+        });
+    };
+    const handleProfileUpdate = (event: Event) => {
+      const name = (event as CustomEvent<string>).detail;
+      if (typeof name === "string" && name.trim()) {
+        setCompanyName(name.trim());
+        setProfileError("");
+      }
+    };
+
+    loadCompanyName();
+    window.addEventListener(COMPANY_PROFILE_UPDATED_EVENT, handleProfileUpdate);
+    return () => {
+      active = false;
+      window.removeEventListener(COMPANY_PROFILE_UPDATED_EVENT, handleProfileUpdate);
+    };
+  }, []);
+
+  if (pathname === "/login") return null;
 
   return (
     <>
@@ -23,11 +65,27 @@ export default function ErpNavigation() {
           <span />
           <span />
         </button>
-        <Link className="brand" href="/" aria-label="Your Company Name home">
-          Your Company Name
+        <Link className="brand" href="/" aria-label={`${companyName} home`} title={profileError || undefined}>
+          {companyName}
         </Link>
-        <Link className="profile-button" href="/#profile" aria-label="Go to profile">
-          <span className="profile-initial">Y</span>
+        <nav className="topbar-links" aria-label="Quick navigation">
+          {quickLinks.map((item) => {
+            const isCurrent = pathname === item.href
+              || (item.href === "/contacts" && (pathname.startsWith("/profile/suppliers/") || pathname.startsWith("/profile/customers/")));
+            return (
+              <Link
+                aria-current={isCurrent ? "page" : undefined}
+                className={`topbar-link${isCurrent ? " topbar-link-current" : ""}`}
+                href={item.href}
+                key={item.href}
+              >
+                {item.label}
+              </Link>
+            );
+          })}
+        </nav>
+        <Link className="profile-button" href="/profile" aria-label="Open company profile">
+          <span className="profile-initial">{companyName.trim().charAt(0).toUpperCase() || "Y"}</span>
         </Link>
       </header>
 
@@ -47,6 +105,11 @@ export default function ErpNavigation() {
           const isSalesPage = item.target === "add-sales" && pathname === "/sales";
           const isPurchasePage = item.target === "add-purchase" && pathname === "/purchase";
           const isExpensePage = item.target === "add-expense" && pathname === "/expense";
+          const isPaymentPage = item.target === "payment" && pathname === "/payment";
+          const isCashViewPage = item.target === "cash-view" && pathname === "/cash-view";
+          const isDayBookPage = item.target === "day-book" && pathname === "/day-book";
+          const isHrPage = item.target === "hr" && pathname === "/hr";
+          const isProfilePage = item.target === "profile" && pathname === "/profile";
           const href = item.target === "dashboard"
             ? "/"
             : item.target === "import-paddy"
@@ -57,16 +120,24 @@ export default function ErpNavigation() {
                   ? "/purchase"
                   : item.target === "add-expense"
                     ? "/expense"
-                    : item.target === "profile"
-                      ? "/#profile"
-                      : pathname === "/"
-                        ? `#${item.target}`
-                        : `/#${item.target}`;
+                    : item.target === "payment"
+                      ? "/payment"
+                      : item.target === "day-book"
+                        ? "/day-book"
+                      : item.target === "cash-view"
+                        ? "/cash-view"
+                        : item.target === "hr"
+                          ? "/hr"
+                          : item.target === "profile"
+                          ? "/profile"
+                            : pathname === "/"
+                              ? `#${item.target}`
+                              : `/#${item.target}`;
 
           return (
             <Link
-              aria-current={isDashboardPage || isImportPage || isSalesPage || isPurchasePage || isExpensePage ? "page" : undefined}
-              className={`nav-item${isDashboardPage || isImportPage || isSalesPage || isPurchasePage || isExpensePage ? " nav-item-current" : ""}`}
+              aria-current={isDashboardPage || isImportPage || isSalesPage || isPurchasePage || isExpensePage || isPaymentPage || isCashViewPage || isDayBookPage || isHrPage || isProfilePage ? "page" : undefined}
+              className={`nav-item${isDashboardPage || isImportPage || isSalesPage || isPurchasePage || isExpensePage || isPaymentPage || isCashViewPage || isDayBookPage || isHrPage || isProfilePage ? " nav-item-current" : ""}`}
               href={href}
               key={item.target}
               onClick={() => setMenuOpen(false)}
