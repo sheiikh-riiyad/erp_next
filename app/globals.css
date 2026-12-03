@@ -3447,6 +3447,122 @@ a:focus-visible {
   min-width: 860px;
 }
 
+.transaction-actions-cell {
+  min-width: 170px;
+  white-space: nowrap;
+}
+
+.transaction-actions-cell .secondary-button,
+.transaction-actions-cell .user-delete-button {
+  margin: 2px 5px 2px 0;
+  padding: 7px 10px;
+  font-size: 12px;
+}
+
+.transaction-edit-dialog {
+  box-sizing: border-box;
+  width: min(680px, calc(100vw - 40px));
+  max-height: min(90vh, 850px);
+  overflow: auto;
+  margin: auto;
+  padding: 24px;
+  border: 1px solid var(--line, #e5eaf0);
+  border-radius: 16px;
+  background: #fff;
+  color: #253244;
+  box-shadow: 0 24px 70px rgb(16 24 40 / 24%);
+}
+
+.transaction-edit-backdrop {
+  position: fixed;
+  z-index: 10000;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  overflow: auto;
+  padding: 20px;
+  background: rgb(16 24 40 / 52%);
+  backdrop-filter: blur(2px);
+}
+
+.transaction-edit-dialog .panel-heading {
+  margin-bottom: 20px;
+}
+
+.transaction-edit-lines {
+  display: grid;
+  gap: 12px;
+  padding-top: 6px;
+}
+
+.transaction-edit-subheading,
+.transaction-edit-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.transaction-edit-line {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(120px, 1fr)) auto;
+  align-items: end;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid #e6ebef;
+  border-radius: 10px;
+  background: #fbfcfd;
+}
+
+.transaction-edit-line .import-field {
+  min-width: 0;
+}
+
+.transaction-edit-footer {
+  margin-top: 18px;
+  padding-top: 14px;
+  border-top: 1px solid #e6ebef;
+}
+
+.transaction-edit-footer .user-profile-actions {
+  margin: 0;
+}
+
+.transaction-edit-attachment {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+  padding: 6px 8px;
+  border-radius: 7px;
+  background: #f0f5f3;
+  font-size: 12px;
+}
+
+.transaction-attachment-remove {
+  border: 0;
+  background: transparent;
+  color: #a33a36;
+  cursor: pointer;
+  font-size: 16px;
+}
+
+@media (max-width: 640px) {
+  .transaction-edit-dialog {
+    padding: 18px;
+  }
+
+  .transaction-edit-line {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .transaction-edit-footer {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+}
+
 .transaction-register-tools {
   display: flex;
   flex-wrap: wrap;

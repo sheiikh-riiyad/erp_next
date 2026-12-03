@@ -2,13 +2,12 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState, useSyncExternalStore } from "react";
+import { useState } from "react";
 import type { FormEvent } from "react";
 
 type Screen = "login" | "forgot";
 const USERS_KEY = "erp-workspace-users";
 const SESSION_KEY = "erp-auth-session";
-const USERS_UPDATED_EVENT = "erp-workspace-users-updated";
 
 type LoginUser = {
   id: string;
@@ -55,26 +54,12 @@ function readUsers(): LoginUser[] {
   }
 }
 
-function subscribeToUsers(onChange: () => void) {
-  window.addEventListener(USERS_UPDATED_EVENT, onChange);
-  window.addEventListener("storage", onChange);
-  return () => {
-    window.removeEventListener(USERS_UPDATED_EVENT, onChange);
-    window.removeEventListener("storage", onChange);
-  };
-}
-
-function getSetupSnapshot() {
-  return readUsers().length === 0;
-}
-
 export default function LoginScreen() {
   const router = useRouter();
   const [screen, setScreen] = useState<Screen>("login");
   const [showPassword, setShowPassword] = useState(false);
   const [message, setMessage] = useState("");
   const [messageType, setMessageType] = useState<"error" | "info">("info");
-  const setupAvailable = useSyncExternalStore(subscribeToUsers, getSetupSnapshot, () => false);
 
   const submitLogin = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -92,7 +77,7 @@ export default function LoginScreen() {
       return;
     }
 
-    if (!credentialsMatch) {
+    if (!user || !credentialsMatch) {
       setMessageType("error");
       setMessage("Username or password is incorrect. Check your details and try again.");
       return;
@@ -188,7 +173,6 @@ export default function LoginScreen() {
                   </div>
                   <button className="login-submit" type="submit">Sign in <span aria-hidden="true">→</span></button>
                 </form>
-                {setupAvailable && <p className="login-setup-link">First time here? <Link href="/user">Set up the first user</Link></p>}
               </>
             ) : (
               <>

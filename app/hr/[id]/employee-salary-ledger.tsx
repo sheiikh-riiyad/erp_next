@@ -5,8 +5,9 @@ import { useCallback, useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { getErpApi, getErrorMessage } from "../../lib/erp-api";
 import { notifyActionAlert } from "../../components/action-alert";
-import type { EmployeeLedgerData } from "../../types/erp-api";
+import type { EmployeeDutyEntry, EmployeeLedgerData } from "../../types/erp-api";
 import TodayDateInput from "../../import-paddy/today-date-input";
+import EditModal from "../../components/edit-modal";
 
 type PaymentMethod = { id: number; name: string };
 
@@ -18,18 +19,22 @@ const money = (amount: number) => `৳ ${Math.abs(amount).toLocaleString("en-BD"
 export default function EmployeeSalaryLedger({ employeeId }: { employeeId: number }) {
   const [ledger, setLedger] = useState<EmployeeLedgerData | null>(null);
   const [paymentMethods, setPaymentMethods] = useState<PaymentMethod[]>([]);
+  const [employees, setEmployees] = useState<EmployeeDutyEntry[]>([]);
   const [loading, setLoading] = useState(true);
   const [paymentOpen, setPaymentOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [editingPayment, setEditingPayment] = useState<EmployeeLedgerData["entries"][number] | null>(null);
 
   const loadData = useCallback(async () => {
-    const [employeeLedger, lists] = await Promise.all([
+    const [employeeLedger, lists, employeeRows] = await Promise.all([
       getErpApi().getEmployeeLedger(employeeId),
       getErpApi().getBusinessLists(),
+      getErpApi().listEmployees(),
     ]);
     setLedger(employeeLedger);
     setPaymentMethods(lists.paymentMethods);
+    setEmployees(employeeRows);
   }, [employeeId]);
 
   useEffect(() => {
@@ -37,11 +42,13 @@ export default function EmployeeSalaryLedger({ employeeId }: { employeeId: numbe
     Promise.all([
       getErpApi().getEmployeeLedger(employeeId),
       getErpApi().getBusinessLists(),
+      getErpApi().listEmployees(),
     ])
-      .then(([employeeLedger, lists]) => {
+      .then(([employeeLedger, lists, employeeRows]) => {
         if (!active) return;
         setLedger(employeeLedger);
         setPaymentMethods(lists.paymentMethods);
+        setEmployees(employeeRows);
       })
       .catch((cause: unknown) => {
         if (active) setError(getErrorMessage(cause));
@@ -74,6 +81,44 @@ export default function EmployeeSalaryLedger({ employeeId }: { employeeId: numbe
       notifyActionAlert({ type: "error", title: "Could not save salary payment", message: getErrorMessage(cause) });
     } finally {
       setSaving(false);
+    }
+  };
+
+  const savePaymentEdit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!editingPayment?.paymentId) return;
+    const values = new FormData(event.currentTarget);
+    setSaving(true);
+    setError("");
+    try {
+      await getErpApi().updateTransaction("salary", editingPayment.paymentId, {
+        date: String(values.get("date") ?? ""),
+        reference: String(values.get("reference") ?? ""),
+        notes: String(values.get("notes") ?? ""),
+        amount: Number(values.get("amount")),
+        paymentMethodId: Number(values.get("paymentMethod")),
+        employeeId: Number(values.get("employee")),
+      });
+      await loadData();
+      setEditingPayment(null);
+      notifyActionAlert({ type: "update", title: "Salary payment updated", message: "The payment details were updated in the ledger." });
+    } catch (cause) {
+      setError(getErrorMessage(cause));
+      notifyActionAlert({ type: "error", title: "Could not update salary payment", message: getErrorMessage(cause) });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const removeSalaryPayment = async (paymentId: number) => {
+    if (!window.confirm("Delete this salary payment? This will update the employee balance and account totals.")) return;
+    try {
+      await getErpApi().deleteTransaction("salary", paymentId);
+      await loadData();
+      notifyActionAlert({ type: "delete", title: "Salary payment deleted", message: "The ledger and account totals have been updated." });
+    } catch (cause) {
+      setError(getErrorMessage(cause));
+      notifyActionAlert({ type: "error", title: "Could not delete salary payment", message: getErrorMessage(cause) });
     }
   };
 
@@ -188,6 +233,7 @@ export default function EmployeeSalaryLedger({ employeeId }: { employeeId: numbe
                     <th scope="col">Date</th><th scope="col">Entry</th><th scope="col">Details</th>
                     <th scope="col">Reference</th><th scope="col">Salary accrued</th>
                     <th scope="col">Payment</th><th scope="col">Balance</th>
+                    <th scope="col">Actions</th>
                   </tr></thead>
                   <tbody>
                     {ledger.entries.map((entry, index) => (
@@ -197,10 +243,11 @@ export default function EmployeeSalaryLedger({ employeeId }: { employeeId: numbe
                         <td>{entry.salaryAmount ? money(entry.salaryAmount) : "—"}</td>
                         <td>{entry.paymentAmount ? money(entry.paymentAmount) : "—"}</td>
                         <td>{money(entry.balance)}</td>
+                        <td className="transaction-actions-cell">{entry.paymentId && <><button className="secondary-button" onClick={() => setEditingPayment(entry)} type="button">Edit</button><button className="user-delete-button" onClick={() => void removeSalaryPayment(entry.paymentId!)} type="button">Delete</button></>}</td>
                       </tr>
                     ))}
                     {ledger.entries.length === 0 && (
-                      <tr><td className="cash-empty-cell" colSpan={7}>
+                      <tr><td className="cash-empty-cell" colSpan={8}>
                         <span className="cash-empty-icon" aria-hidden="true">৳</span>
                         <strong>No salary entries yet</strong>
                         <span>Monthly salary entries will appear after the employee&apos;s start date.</span>
@@ -210,6 +257,20 @@ export default function EmployeeSalaryLedger({ employeeId }: { employeeId: numbe
                 </table>
               </div>
             </section>
+            {editingPayment && (
+              <EditModal labelledBy="salary-edit-title" onDismiss={() => setEditingPayment(null)}>
+                  <div className="panel-heading"><div><h2 id="salary-edit-title">Edit salary payment</h2><p>{ledger.employee.name}</p></div><button className="secondary-button" onClick={() => setEditingPayment(null)} type="button">Close</button></div>
+                  <form className="import-fields-grid" onSubmit={savePaymentEdit}>
+                    <label className="import-field"><span>Payment date</span><input defaultValue={editingPayment.date} name="date" required type="date" /></label>
+                    <label className="import-field"><span>Amount</span><input defaultValue={editingPayment.paymentAmount} min="0.01" name="amount" required step="0.01" type="number" /></label>
+                    <label className="import-field"><span>Payment account</span><select defaultValue={editingPayment.paymentMethodId ?? ""} name="paymentMethod" required><option value="">Select account</option>{paymentMethods.map((method) => <option key={method.id} value={method.id}>{method.name}</option>)}</select></label>
+                    <label className="import-field"><span>Employee</span><select defaultValue={editingPayment.employeeId ?? employeeId} name="employee" required>{employees.map((employee) => <option key={employee.id} value={employee.id}>{employee.name}</option>)}</select></label>
+                    <label className="import-field"><span>Reference</span><input defaultValue={editingPayment.reference} maxLength={150} name="reference" /></label>
+                    <label className="import-field import-field-full"><span>Notes</span><textarea defaultValue={editingPayment.notes ?? ""} maxLength={2000} name="notes" rows={3} /></label>
+                    <div className="hr-form-actions import-field-full"><button className="secondary-button" onClick={() => setEditingPayment(null)} type="button">Cancel</button><button className="primary-button" disabled={saving} type="submit">{saving ? "Saving…" : "Save changes"}</button></div>
+                  </form>
+              </EditModal>
+            )}
           </>
         )}
       </main>

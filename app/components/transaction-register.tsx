@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { getErpApi, getErrorMessage } from "../lib/erp-api";
+import { notifyActionAlert } from "./action-alert";
+import TransactionRecordEditor from "./transaction-record-editor";
 
 type RegisterType = Parameters<ReturnType<typeof getErpApi>["getTransactionRegister"]>[0];
 
@@ -86,6 +88,8 @@ export default function TransactionRegister({ type }: { type: RegisterType }) {
   const [loading, setLoading] = useState(true);
   const [filtersLoading, setFiltersLoading] = useState(type === "purchases" || type === "paddy" || type === "sales");
   const [error, setError] = useState("");
+  const [editingId, setEditingId] = useState<number | null>(null);
+  const [refreshKey, setRefreshKey] = useState(0);
   const canFilterSupplier = type === "purchases" || type === "paddy";
   const canFilterSalesItems = type === "sales";
   const canFilterCategory = type === "purchases" || type === "expenses";
@@ -115,7 +119,19 @@ export default function TransactionRegister({ type }: { type: RegisterType }) {
     return () => {
       active = false;
     };
-  }, [canFilterCategory, canFilterSalesItems, canFilterSupplier, category, endDate, productId, serviceId, startDate, supplierId, type]);
+  }, [canFilterCategory, canFilterSalesItems, canFilterSupplier, category, endDate, productId, refreshKey, serviceId, startDate, supplierId, type]);
+
+  const deleteRecord = async (record: typeof records[number]) => {
+    if (!window.confirm(`Delete this ${definition.title.toLowerCase().replace(/s$/, "")} record? Its linked payment entries will also be removed.`)) return;
+    try {
+      await getErpApi().deleteTransaction(type, record.id);
+      setRecords((current) => current.filter((item) => item.id !== record.id));
+      notifyActionAlert({ type: "delete", title: "Record deleted", message: "The record and its linked payment entries were deleted." });
+    } catch (cause) {
+      setError(getErrorMessage(cause));
+      notifyActionAlert({ type: "error", title: "Could not delete record", message: getErrorMessage(cause) });
+    }
+  };
 
   useEffect(() => {
     if (!needsCatalogFilters) return;
@@ -317,6 +333,7 @@ export default function TransactionRegister({ type }: { type: RegisterType }) {
                   <th scope="col">{definition.totalLabel}</th>
                   <th scope="col">{definition.paidLabel}</th>
                   <th scope="col">Balance</th>
+                  <th scope="col">Actions</th>
                 </tr>
               </thead>
               <tbody>
@@ -329,11 +346,15 @@ export default function TransactionRegister({ type }: { type: RegisterType }) {
                     <td>{money(record.total)}</td>
                     <td>{money(record.paid)}</td>
                     <td>{money(record.balance)}</td>
+                    <td className="transaction-actions-cell">
+                      <button className="secondary-button" onClick={() => setEditingId(record.id)} type="button">Edit</button>
+                      <button className="user-delete-button" onClick={() => void deleteRecord(record)} type="button">Delete</button>
+                    </td>
                   </tr>
                 ))}
                 {!loading && !error && records.length === 0 && (
                   <tr>
-                    <td className="cash-empty-cell" colSpan={7}>
+                    <td className="cash-empty-cell" colSpan={8}>
                       <span className="cash-empty-icon" aria-hidden="true">▤</span>
                       <strong>No {definition.title.toLowerCase()} recorded yet</strong>
                       <span>{definition.emptyText}</span>
@@ -342,13 +363,26 @@ export default function TransactionRegister({ type }: { type: RegisterType }) {
                   </tr>
                 )}
                 {loading && (
-                  <tr><td className="transaction-register-loading" colSpan={7}>Loading records…</td></tr>
+                  <tr><td className="transaction-register-loading" colSpan={8}>Loading records…</td></tr>
                 )}
               </tbody>
             </table>
           </div>
           <p className="cash-data-notice">These records are loaded from this computer&apos;s ERP database.</p>
         </section>
+        {editingId !== null && (
+          <TransactionRecordEditor
+            id={editingId}
+            onCancel={() => setEditingId(null)}
+            onSaved={() => {
+              setEditingId(null);
+              setLoading(true);
+              setRefreshKey((value) => value + 1);
+            }}
+            title={definition.title.slice(0, -1).toLowerCase()}
+            type={type}
+          />
+        )}
       </main>
     </div>
   );

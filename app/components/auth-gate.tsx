@@ -9,61 +9,29 @@ import ActionAlertHost from "./action-alert-host";
 const USERS_KEY = "erp-workspace-users";
 const SESSION_KEY = "erp-auth-session";
 const USERS_UPDATED_EVENT = "erp-workspace-users-updated";
-const INITIAL_ACCOUNT_CREATED_KEY = "erp-initial-account-v2-created";
-
-let initialAccountSetup: Promise<void> | null = null;
 
 type AuthStatus = "checking" | "public" | "setup" | "authenticated";
+type StoredUser = { id?: unknown; username?: unknown; role?: unknown };
+
+function isStoredUser(value: unknown): value is StoredUser {
+  return Boolean(value && typeof value === "object");
+}
 
 function readUserState() {
   try {
     const users: unknown = JSON.parse(window.localStorage.getItem(USERS_KEY) ?? "[]");
-    if (!Array.isArray(users)) return { hasUsers: false, sessionValid: false };
-    if (users.length === 0) return { hasUsers: false, sessionValid: false };
+    if (!Array.isArray(users)) return { hasSuperAdmin: false, sessionValid: false };
+    const hasSuperAdmin = users.some((item): item is StoredUser => isStoredUser(item)
+      && typeof item.role === "string" && item.role.toLocaleLowerCase() === "super admin");
 
     const session: unknown = JSON.parse(window.sessionStorage.getItem(SESSION_KEY) ?? "null");
-    if (!session || typeof session !== "object") return { hasUsers: true, sessionValid: false };
-    const user = users.find((item) => item && typeof item === "object" && item.id === session.id);
-    return { hasUsers: true, sessionValid: Boolean(user && user.username === session.username) };
+    if (!session || typeof session !== "object") return { hasSuperAdmin, sessionValid: false };
+    const sessionRecord = session as Record<string, unknown>;
+    const user = users.find((item): item is StoredUser => isStoredUser(item) && item.id === sessionRecord.id);
+    return { hasSuperAdmin, sessionValid: Boolean(user && user.username === sessionRecord.username) };
   } catch {
-    return { hasUsers: false, sessionValid: false };
+    return { hasSuperAdmin: false, sessionValid: false };
   }
-}
-
-function ensureInitialAccount() {
-  if (initialAccountSetup) return initialAccountSetup;
-
-  initialAccountSetup = Promise.resolve().then(() => {
-    try {
-      if (window.localStorage.getItem(INITIAL_ACCOUNT_CREATED_KEY) === "true") return;
-
-      const storedUsers: unknown = JSON.parse(window.localStorage.getItem(USERS_KEY) ?? "[]");
-      const users = Array.isArray(storedUsers) ? storedUsers : [];
-      const existingAccountIndex = users.findIndex((user) => user && typeof user === "object"
-        && typeof user.username === "string" && user.username.toLocaleLowerCase() === "sheikh.riyad");
-      const seededAccount = {
-          ...(existingAccountIndex >= 0 ? users[existingAccountIndex] : {}),
-          id: existingAccountIndex >= 0 ? users[existingAccountIndex].id : "initial-super-admin-sheikh-riyad",
-          firstName: "Sheikh",
-          lastName: "Riyad",
-          username: "sheikh.riyad",
-          email: existingAccountIndex >= 0 && typeof users[existingAccountIndex].email === "string" ? users[existingAccountIndex].email : "",
-          role: "Super Admin",
-          passwordSalt: "417be2b561095f2b8cc652aba4a004a9",
-          passwordHash: "1aa44636eea778dc8510f23c2a07dd2669706bd1f485b5e94bace5dd18319966",
-        };
-      const nextUsers = existingAccountIndex >= 0
-        ? users.map((user, index) => index === existingAccountIndex ? seededAccount : user)
-        : [...users, seededAccount];
-      window.localStorage.setItem(USERS_KEY, JSON.stringify(nextUsers));
-      window.dispatchEvent(new Event(USERS_UPDATED_EVENT));
-      window.localStorage.setItem(INITIAL_ACCOUNT_CREATED_KEY, "true");
-    } catch {
-      // Keep the normal first-user setup available if browser storage is unavailable.
-    }
-  });
-
-  return initialAccountSetup;
 }
 
 export default function AuthGate({ children }: { children: ReactNode }) {
@@ -99,17 +67,26 @@ export default function AuthGate({ children }: { children: ReactNode }) {
         return;
       }
 
-      await ensureInitialAccount();
-      const { hasUsers, sessionValid } = readUserState();
-      if (pathname === "/login") {
-        setStatus("public");
-      } else if (!hasUsers && pathname === "/user") {
-        setStatus("setup");
-      } else if (sessionValid) {
-        setStatus("authenticated");
-      } else if (!hasUsers) {
+      const { hasSuperAdmin, sessionValid } = readUserState();
+      if (!hasSuperAdmin) {
+        if (pathname === "/setup") {
+          setStatus("setup");
+        } else {
+          router.replace("/setup");
+          setStatus("checking");
+        }
+        return;
+      }
+
+      if (pathname === "/setup") {
         router.replace("/login");
         setStatus("checking");
+        return;
+      }
+      if (pathname === "/login") {
+        setStatus("public");
+      } else if (sessionValid) {
+        setStatus("authenticated");
       } else {
         router.replace("/login");
         setStatus("checking");

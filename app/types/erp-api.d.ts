@@ -52,6 +52,10 @@ export type EmployeeLedgerData = {
   employee: Employee;
   entries: Array<{
     date: string;
+    paymentId?: number;
+    employeeId?: number;
+    paymentMethodId?: number;
+    notes?: string;
     type: string;
     details: string;
     reference: string;
@@ -167,9 +171,12 @@ type CashViewData = {
     date: string;
     details: string;
     reference: string;
+    notes: string;
     direction: "in" | "out";
     amount: number;
     payment_method: string;
+    paymentMethodId: number;
+    isStandalone: number;
   }>;
 };
 
@@ -203,9 +210,46 @@ type TransactionRegisterEntry = {
   party: string;
   details: string;
   reference: string;
+  notes: string;
   total: number;
   paid: number;
   balance: number;
+};
+
+export type TransactionEditItem = {
+  saleItemId?: number;
+  purchaseItemId?: number;
+  type?: "product" | "service";
+  itemId?: number | string;
+  productName?: string;
+  description?: string;
+  quantity: number | string;
+  unitPrice?: number | string;
+  unitCost?: number | string;
+  attachments?: Array<{ id?: number; name: string; mimeType: string; dataBase64?: string }>;
+};
+
+export type TransactionEditDetails = {
+  id: number;
+  date: string;
+  reference: string;
+  notes: string;
+  total?: number;
+  customerName?: string;
+  supplierId?: number;
+  category?: string;
+  categoryId?: number;
+  reasonId?: number;
+  amount?: number;
+  amountPaid?: number;
+  amountReceived?: number;
+  paymentMethodId?: number | null;
+  variety?: string;
+  quantity?: number;
+  unit?: string;
+  rate?: number;
+  items?: TransactionEditItem[];
+  packages?: Array<{ category: string; quantity: number }>;
 };
 
 type DashboardSummary = {
@@ -303,10 +347,33 @@ type ErpApi = {
     reference: string;
     notes: string;
   }): Promise<SaveResult>;
+  updateTransaction(type: TransactionRegisterType | "salary" | "payment", id: number, payload: {
+    date: string;
+    reference: string;
+    notes: string;
+    amount?: number;
+    paymentMethodId?: number;
+    direction?: "in" | "out";
+    partyName?: string;
+    employeeId?: number;
+    customerName?: string;
+    supplierId?: number;
+    category?: string;
+    reasonId?: number;
+    amountPaid?: number;
+    amountReceived?: number;
+    variety?: string;
+    quantity?: number;
+    unit?: string;
+    rate?: number;
+    items?: TransactionEditItem[];
+    packages?: Array<{ category: string; quantity: number }>;
+  }): Promise<{ id: number }>;
+  deleteTransaction(type: TransactionRegisterType | "salary" | "payment", id: number): Promise<{ id: number }>;
   createSale(sale: SaleInput): Promise<SaveResult>;
   createPurchase(purchase: PurchaseInput): Promise<PurchaseSaveResult>;
   createPaddyEntry(entry: PaddyEntryInput): Promise<SaveResult>;
-  createExpense(expense: ExpenseInput): Promise<SaveResult>;
+  createExpense(expense: ExpenseInput): Promise<SaveResult & { total: number }>;
   createPayment(payment: PaymentInput): Promise<SaveResult>;
   getCashView(accountFilter?: CashAccountFilter): Promise<CashViewData>;
   getDayBook(date: string): Promise<DayBookData>;
@@ -319,6 +386,7 @@ type ErpApi = {
     serviceId?: number,
     category?: string,
   ): Promise<TransactionRegisterEntry[]>;
+  getTransactionDetails(type: TransactionRegisterType, id: number): Promise<TransactionEditDetails>;
   getSalesOverview(month?: string): Promise<SalesOverview>;
   getDashboardSummary(accountFilter?: CashAccountFilter): Promise<DashboardSummary>;
 };
