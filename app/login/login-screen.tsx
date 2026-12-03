@@ -8,6 +8,7 @@ import type { FormEvent } from "react";
 type Screen = "login" | "forgot";
 const USERS_KEY = "erp-workspace-users";
 const SESSION_KEY = "erp-auth-session";
+const SESSION_UPDATED_EVENT = "erp-auth-session-updated";
 
 type LoginUser = {
   id: string;
@@ -84,6 +85,7 @@ export default function LoginScreen() {
     }
 
     window.sessionStorage.setItem(SESSION_KEY, JSON.stringify({ id: user.id, username: user.username, role: user.role }));
+    window.dispatchEvent(new Event(SESSION_UPDATED_EVENT));
     router.replace("/");
     window.setTimeout(() => {
       void window.erp?.checkForUpdateAfterLogin().catch((error: unknown) => {

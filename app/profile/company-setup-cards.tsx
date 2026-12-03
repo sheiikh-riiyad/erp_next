@@ -3,8 +3,10 @@
 import Link from "next/link";
 import { useBusinessListSnapshot } from "./business-list-storage";
 import { businessLists } from "./business-list-data";
+import { useWorkspacePermissions } from "../lib/permissions";
 
 export default function CompanySetupCards() {
+  const permissions = useWorkspacePermissions();
   return (
     <section className="company-setup-section" aria-labelledby="company-setup-heading">
       <div className="company-setup-heading">
@@ -20,7 +22,7 @@ export default function CompanySetupCards() {
       <p className="company-setup-note">
         These lists are saved in the desktop database and are available in your transaction forms.
       </p>
-      <div className="company-users-setup">
+      {permissions.canCreateUser && <div className="company-users-setup">
         <div className="company-setup-heading">
           <div>
             <p className="import-eyebrow">WORKSPACE</p>
@@ -37,7 +39,7 @@ export default function CompanySetupCards() {
           <p>Add a user profile or update an existing one.</p>
           <span className="company-setup-open">Open user management</span>
         </Link>
-      </div>
+      </div>}
     </section>
   );
 }

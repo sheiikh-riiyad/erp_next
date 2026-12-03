@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import type { ChangeEvent, FormEvent } from "react";
 import { COMPANY_PROFILE_UPDATED_EVENT, getErpApi, getErrorMessage } from "../lib/erp-api";
 import { notifyActionAlert } from "../components/action-alert";
+import { useWorkspacePermissions } from "../lib/permissions";
 
 type CompanyDetails = {
   name: string;
@@ -23,6 +24,7 @@ const initialDetails: CompanyDetails = {
 };
 
 export default function CompanyProfileOverview() {
+  const permissions = useWorkspacePermissions();
   const [company, setCompany] = useState(initialDetails);
   const [draft, setDraft] = useState(initialDetails);
   const [editing, setEditing] = useState(false);
@@ -52,6 +54,7 @@ export default function CompanyProfileOverview() {
   }, []);
 
   const openEditor = () => {
+    if (!permissions.canEditEntry) return;
     setDraft(company);
     setLogoError("");
     setEditing(true);
@@ -79,6 +82,7 @@ export default function CompanyProfileOverview() {
 
   const saveCompany = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (!permissions.canEditEntry) return;
     const details = {
       ...draft,
       name: draft.name.trim(),
@@ -131,10 +135,10 @@ export default function CompanyProfileOverview() {
               <p className="import-eyebrow">COMPANY</p>
               <h2 id="company-profile-heading">{company.name || "Company name not set"}</h2>
             </div>
-            <button className="secondary-button company-edit-button" onClick={openEditor} type="button">
+            {permissions.canEditEntry && <button className="secondary-button company-edit-button" onClick={openEditor} type="button">
               <span aria-hidden="true">✎</span>
               Edit company details
-            </button>
+            </button>}
           </div>
           <div className="company-contact-grid">
             <div>

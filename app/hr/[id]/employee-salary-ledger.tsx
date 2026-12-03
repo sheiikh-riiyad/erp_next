@@ -8,6 +8,7 @@ import { notifyActionAlert } from "../../components/action-alert";
 import type { EmployeeDutyEntry, EmployeeLedgerData } from "../../types/erp-api";
 import TodayDateInput from "../../import-paddy/today-date-input";
 import EditModal from "../../components/edit-modal";
+import { useWorkspacePermissions } from "../../lib/permissions";
 
 type PaymentMethod = { id: number; name: string };
 
@@ -17,6 +18,8 @@ const money = (amount: number) => `৳ ${Math.abs(amount).toLocaleString("en-BD"
 })}`;
 
 export default function EmployeeSalaryLedger({ employeeId }: { employeeId: number }) {
+  const permissions = useWorkspacePermissions();
+  const hasEntryActions = permissions.canEditEntry || permissions.canDeleteEntry;
   const [ledger, setLedger] = useState<EmployeeLedgerData | null>(null);
   const [paymentMethods, setPaymentMethods] = useState<PaymentMethod[]>([]);
   const [employees, setEmployees] = useState<EmployeeDutyEntry[]>([]);
@@ -233,7 +236,7 @@ export default function EmployeeSalaryLedger({ employeeId }: { employeeId: numbe
                     <th scope="col">Date</th><th scope="col">Entry</th><th scope="col">Details</th>
                     <th scope="col">Reference</th><th scope="col">Salary accrued</th>
                     <th scope="col">Payment</th><th scope="col">Balance</th>
-                    <th scope="col">Actions</th>
+                    {hasEntryActions && <th scope="col">Actions</th>}
                   </tr></thead>
                   <tbody>
                     {ledger.entries.map((entry, index) => (
@@ -243,11 +246,11 @@ export default function EmployeeSalaryLedger({ employeeId }: { employeeId: numbe
                         <td>{entry.salaryAmount ? money(entry.salaryAmount) : "—"}</td>
                         <td>{entry.paymentAmount ? money(entry.paymentAmount) : "—"}</td>
                         <td>{money(entry.balance)}</td>
-                        <td className="transaction-actions-cell">{entry.paymentId && <><button className="secondary-button" onClick={() => setEditingPayment(entry)} type="button">Edit</button><button className="user-delete-button" onClick={() => void removeSalaryPayment(entry.paymentId!)} type="button">Delete</button></>}</td>
+                        {hasEntryActions && <td className="transaction-actions-cell">{entry.paymentId && <>{permissions.canEditEntry && <button className="secondary-button" onClick={() => setEditingPayment(entry)} type="button">Edit</button>}{permissions.canDeleteEntry && <button className="user-delete-button" onClick={() => void removeSalaryPayment(entry.paymentId!)} type="button">Delete</button>}</>}</td>}
                       </tr>
                     ))}
                     {ledger.entries.length === 0 && (
-                      <tr><td className="cash-empty-cell" colSpan={8}>
+                      <tr><td className="cash-empty-cell" colSpan={hasEntryActions ? 8 : 7}>
                         <span className="cash-empty-icon" aria-hidden="true">৳</span>
                         <strong>No salary entries yet</strong>
                         <span>Monthly salary entries will appear after the employee&apos;s start date.</span>

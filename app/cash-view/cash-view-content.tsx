@@ -6,6 +6,7 @@ import type { FormEvent } from "react";
 import { getErpApi, getErrorMessage } from "../lib/erp-api";
 import { notifyActionAlert } from "../components/action-alert";
 import EditModal from "../components/edit-modal";
+import { useWorkspacePermissions } from "../lib/permissions";
 
 const money = (amount: number) => `৳ ${amount.toLocaleString("en-BD", {
   minimumFractionDigits: 2,
@@ -13,6 +14,8 @@ const money = (amount: number) => `৳ ${amount.toLocaleString("en-BD", {
 })}`;
 
 export default function CashViewContent() {
+  const permissions = useWorkspacePermissions();
+  const hasEntryActions = permissions.canEditEntry || permissions.canDeleteEntry;
   const [data, setData] = useState<Awaited<ReturnType<ReturnType<typeof getErpApi>["getCashView"]>> | null>(null);
   const [error, setError] = useState("");
   const [accountFilter, setAccountFilter] = useState<number | "all">();
@@ -115,18 +118,18 @@ export default function CashViewContent() {
           <div className="panel-heading"><div><h2 id="cash-transactions-heading">Account transactions</h2><p>Money received and paid for the selected account.</p></div><span className="cash-only-badge">{data?.selectedAccountName ?? "Loading account…"}</span></div>
           <div className="cash-table-wrap">
             <table className="cash-table">
-              <thead><tr><th scope="col">Date</th><th scope="col">Account</th><th scope="col">Details</th><th scope="col">Money in</th><th scope="col">Money out</th><th scope="col">Reference</th><th scope="col">Actions</th></tr></thead>
+              <thead><tr><th scope="col">Date</th><th scope="col">Account</th><th scope="col">Details</th><th scope="col">Money in</th><th scope="col">Money out</th><th scope="col">Reference</th>{hasEntryActions && <th scope="col">Actions</th>}</tr></thead>
               <tbody>
                 {data?.transactions.map((transaction) => (
                   <tr key={transaction.id}>
                     <td>{transaction.date}</td><td>{transaction.payment_method}</td><td>{transaction.details || transaction.payment_method}</td>
                     <td>{transaction.direction === "in" ? money(transaction.amount) : "—"}</td>
                     <td>{transaction.direction === "out" ? money(transaction.amount) : "—"}</td><td>{transaction.reference || "—"}</td>
-                    <td className="transaction-actions-cell">{transaction.isStandalone ? <><button className="secondary-button" onClick={() => setEditing(transaction)} type="button">Edit</button><button className="user-delete-button" onClick={() => void deletePayment(transaction.id)} type="button">Delete</button></> : <span className="cash-only-badge">Linked entry</span>}</td>
+                    {hasEntryActions && <td className="transaction-actions-cell">{transaction.isStandalone ? <>{permissions.canEditEntry && <button className="secondary-button" onClick={() => setEditing(transaction)} type="button">Edit</button>}{permissions.canDeleteEntry && <button className="user-delete-button" onClick={() => void deletePayment(transaction.id)} type="button">Delete</button>}</> : <span className="cash-only-badge">Linked entry</span>}</td>}
                   </tr>
                 ))}
                 {data && data.transactions.length === 0 && (
-                  <tr><td className="cash-empty-cell" colSpan={7}><span className="cash-empty-icon" aria-hidden="true">৳</span><strong>No account transactions yet</strong><span>Payment entries for this account will appear here.</span><Link href="/payment">Record your first payment</Link></td></tr>
+                  <tr><td className="cash-empty-cell" colSpan={hasEntryActions ? 7 : 6}><span className="cash-empty-icon" aria-hidden="true">৳</span><strong>No account transactions yet</strong><span>Payment entries for this account will appear here.</span><Link href="/payment">Record your first payment</Link></td></tr>
                 )}
               </tbody>
             </table>

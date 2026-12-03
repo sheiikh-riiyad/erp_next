@@ -5,9 +5,11 @@ import type { ReactNode } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import ErpNavigation from "./erp-navigation";
 import ActionAlertHost from "./action-alert-host";
+import { canCreateUserForRole } from "../lib/permissions";
 
 const USERS_KEY = "erp-workspace-users";
 const SESSION_KEY = "erp-auth-session";
+const SESSION_UPDATED_EVENT = "erp-auth-session-updated";
 const USERS_UPDATED_EVENT = "erp-workspace-users-updated";
 
 type AuthStatus = "checking" | "public" | "setup" | "authenticated";
@@ -20,17 +22,22 @@ function isStoredUser(value: unknown): value is StoredUser {
 function readUserState() {
   try {
     const users: unknown = JSON.parse(window.localStorage.getItem(USERS_KEY) ?? "[]");
-    if (!Array.isArray(users)) return { hasSuperAdmin: false, sessionValid: false };
+    if (!Array.isArray(users)) return { hasSuperAdmin: false, sessionValid: false, role: "user" };
     const hasSuperAdmin = users.some((item): item is StoredUser => isStoredUser(item)
       && typeof item.role === "string" && item.role.toLocaleLowerCase() === "super admin");
 
     const session: unknown = JSON.parse(window.sessionStorage.getItem(SESSION_KEY) ?? "null");
-    if (!session || typeof session !== "object") return { hasSuperAdmin, sessionValid: false };
+    if (!session || typeof session !== "object") return { hasSuperAdmin, sessionValid: false, role: "user" };
     const sessionRecord = session as Record<string, unknown>;
     const user = users.find((item): item is StoredUser => isStoredUser(item) && item.id === sessionRecord.id);
-    return { hasSuperAdmin, sessionValid: Boolean(user && user.username === sessionRecord.username) };
+    const sessionValid = Boolean(user && user.username === sessionRecord.username);
+    if (sessionValid && typeof user?.role === "string" && user.role !== sessionRecord.role) {
+      window.sessionStorage.setItem(SESSION_KEY, JSON.stringify({ ...sessionRecord, role: user.role }));
+      window.dispatchEvent(new Event(SESSION_UPDATED_EVENT));
+    }
+    return { hasSuperAdmin, sessionValid, role: sessionValid && typeof user?.role === "string" ? user.role : "user" };
   } catch {
-    return { hasSuperAdmin: false, sessionValid: false };
+    return { hasSuperAdmin: false, sessionValid: false, role: "user" };
   }
 }
 
@@ -67,7 +74,7 @@ export default function AuthGate({ children }: { children: ReactNode }) {
         return;
       }
 
-      const { hasSuperAdmin, sessionValid } = readUserState();
+      const { hasSuperAdmin, sessionValid, role } = readUserState();
       if (!hasSuperAdmin) {
         if (pathname === "/setup") {
           setStatus("setup");
@@ -80,6 +87,11 @@ export default function AuthGate({ children }: { children: ReactNode }) {
 
       if (pathname === "/setup") {
         router.replace("/login");
+        setStatus("checking");
+        return;
+      }
+      if (pathname === "/user" && sessionValid && !canCreateUserForRole(role)) {
+        router.replace("/");
         setStatus("checking");
         return;
       }

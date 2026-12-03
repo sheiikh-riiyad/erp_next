@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useState, useSyncExternalStore } from "react";
 import type { FormEvent } from "react";
 import { notifyActionAlert } from "../components/action-alert";
+import { useWorkspacePermissions } from "../lib/permissions";
 
 const STORAGE_KEY = "erp-workspace-users";
 const USERS_UPDATED_EVENT = "erp-workspace-users-updated";
@@ -112,6 +113,7 @@ function parseUsers(snapshot: string): WorkspaceUser[] {
 }
 
 export default function UserManager() {
+  const permissions = useWorkspacePermissions();
   const snapshot = useSyncExternalStore(subscribeToUsers, getUsersSnapshot, () => EMPTY_USERS_JSON);
   const users = parseUsers(snapshot);
   const [formOpen, setFormOpen] = useState(false);
@@ -120,8 +122,12 @@ export default function UserManager() {
   const [error, setError] = useState("");
   const editingUser = users.find((user) => user.id === editingId);
   const passwordRequired = !editingId || !editingUser?.passwordHash || !editingUser.passwordSalt;
+  const assignableRoles: readonly string[] = permissions.canManageUsers
+    ? USER_ROLES
+    : permissions.role === "admin" ? ["Manager", "User"] as const : ["User"] as const;
 
   const openCreateForm = () => {
+    if (!permissions.canCreateUser) return;
     setEditingId(null);
     setDraft(emptyForm);
     setError("");
@@ -129,6 +135,7 @@ export default function UserManager() {
   };
 
   const openEditForm = (user: WorkspaceUser) => {
+    if (!permissions.canManageUsers) return;
     setEditingId(user.id);
     setDraft({
       firstName: user.firstName,
@@ -152,6 +159,14 @@ export default function UserManager() {
 
   const saveUser = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (editingId && !permissions.canManageUsers) {
+      setError("Only a Super Admin can edit existing user accounts.");
+      return;
+    }
+    if (!editingId && !permissions.canCreateUser) {
+      setError("Your role cannot create users.");
+      return;
+    }
     const userDetails = {
       firstName: draft.firstName.trim(),
       lastName: draft.lastName.trim(),
@@ -172,6 +187,15 @@ export default function UserManager() {
       return;
     }
     const existingUser = users.find((user) => user.id === editingId);
+    if (!assignableRoles.includes(userDetails.role as (typeof assignableRoles)[number])) {
+      setError("Your role cannot assign that permission level.");
+      return;
+    }
+    if (editingId && existingUser?.role === "Super Admin" && userDetails.role !== "Super Admin"
+      && !users.some((user) => user.id !== editingId && user.role === "Super Admin")) {
+      setError("Keep at least one Super Admin account in this workspace.");
+      return;
+    }
     const passwordRequired = !editingId || !existingUser?.passwordHash || !existingUser.passwordSalt;
     if (passwordRequired && draft.password.length < 8) {
       setError("Password must be at least 8 characters.");
@@ -212,6 +236,11 @@ export default function UserManager() {
   };
 
   const deleteUser = (user: WorkspaceUser) => {
+    if (!permissions.canManageUsers) return;
+    if (user.role === "Super Admin" && !users.some((item) => item.id !== user.id && item.role === "Super Admin")) {
+      setError("You cannot remove the last Super Admin account.");
+      return;
+    }
     if (!window.confirm(`Remove ${user.firstName} ${user.lastName} from this user list?`)) return;
     try {
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify(users.filter((item) => item.id !== user.id)));
@@ -244,7 +273,7 @@ export default function UserManager() {
               <p className="import-subtitle">Create and edit user profiles for this workspace.</p>
             </div>
           </div>
-          {!formOpen && (
+          {!formOpen && permissions.canCreateUser && (
             <button className="primary-button user-add-button" onClick={openCreateForm} type="button">
               <span aria-hidden="true">+</span> Add user
             </button>
@@ -253,7 +282,7 @@ export default function UserManager() {
 
         <div className="import-notice" role="note">
           <span className="notice-icon" aria-hidden="true">i</span>
-          <p>User details are stored in this browser on this computer. Passwords are saved as salted hashes, but these profiles do not create sign-in accounts or access permissions.</p>
+          <p>User accounts and roles control which workspace actions are available. Passwords are saved as salted hashes on this computer.</p>
         </div>
 
         {!formOpen && error && <p className="company-logo-error" role="alert">{error}</p>}
@@ -359,7 +388,7 @@ export default function UserManager() {
                   required
                   value={draft.role}
                 >
-                  {USER_ROLES.map((role) => <option key={role} value={role}>{role}</option>)}
+                  {assignableRoles.map((role) => <option key={role} value={role}>{role}</option>)}
                 </select>
               </label>
               {error && <p className="company-logo-error" role="alert">{error}</p>}
@@ -382,7 +411,7 @@ export default function UserManager() {
                 <span className="company-setup-icon" aria-hidden="true">◎</span>
                 <h3>No users added yet</h3>
                 <p>Create a user profile to add someone to this list.</p>
-                <button className="secondary-button" onClick={openCreateForm} type="button">Create first user</button>
+                {permissions.canCreateUser && <button className="secondary-button" onClick={openCreateForm} type="button">Create first user</button>}
               </div>
             ) : (
               <div className="user-list-table-wrap">
@@ -398,8 +427,7 @@ export default function UserManager() {
                         <td data-label="Email">{user.email}</td>
                         <td data-label="Role">{user.role}</td>
                         <td className="user-list-actions">
-                          <button className="secondary-button" onClick={() => openEditForm(user)} type="button">Edit</button>
-                          <button className="user-delete-button" onClick={() => deleteUser(user)} type="button">Remove</button>
+                          {permissions.canManageUsers ? <><button className="secondary-button" onClick={() => openEditForm(user)} type="button">Edit</button><button className="user-delete-button" onClick={() => deleteUser(user)} type="button">Remove</button></> : <span className="cash-only-badge">View only</span>}
                         </td>
                       </tr>
                     ))}

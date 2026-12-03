@@ -5,11 +5,14 @@ import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { getErpApi, getErrorMessage } from "../lib/erp-api";
 import { notifyActionAlert } from "../components/action-alert";
+import { useWorkspacePermissions } from "../lib/permissions";
 
 type ContactType = "suppliers" | "customers";
 type Contact = { id: number; name: string; phone: string; address?: string; email?: string };
 
 export default function ContactsRegister() {
+  const permissions = useWorkspacePermissions();
+  const hasEditActions = permissions.canEditEntry;
   const [activeType, setActiveType] = useState<ContactType>("suppliers");
   const [contacts, setContacts] = useState<Record<ContactType, Contact[]>>({ suppliers: [], customers: [] });
   const [loading, setLoading] = useState(true);
@@ -49,6 +52,7 @@ export default function ContactsRegister() {
   };
 
   const openEdit = (contact: Contact) => {
+    if (!permissions.canEditEntry) return;
     setName(contact.name);
     setPhone(contact.phone ?? "");
     setAddress(contact.address ?? "");
@@ -60,6 +64,7 @@ export default function ContactsRegister() {
   const saveContact = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const wasEditing = Boolean(editingContact?.id);
+    if (wasEditing && !permissions.canEditEntry) return;
     setSaving(true);
     setError("");
     try {
@@ -159,7 +164,7 @@ export default function ContactsRegister() {
                     {activeType === "suppliers" && <th scope="col">Address</th>}
                     <th scope="col">Contact number</th>
                     {activeType === "suppliers" && <th scope="col">Email address</th>}
-                    <th scope="col">Actions</th>
+                    {hasEditActions && <th scope="col">Actions</th>}
                   </tr>
                 </thead>
                 <tbody>
@@ -170,7 +175,7 @@ export default function ContactsRegister() {
                       {activeType === "suppliers" && <td>{contact.address || "—"}</td>}
                       <td>{contact.phone || "—"}</td>
                       {activeType === "suppliers" && <td>{contact.email || "—"}</td>}
-                      <td>
+                      {hasEditActions && <td>
                         <div className="contact-row-actions">
                           <Link
                             className="company-list-row-edit"
@@ -180,14 +185,14 @@ export default function ContactsRegister() {
                           >
                             View ledger
                           </Link>
-                          <button className="company-list-row-edit" onClick={() => openEdit(contact)} type="button">Edit</button>
+                          {permissions.canEditEntry && <button className="company-list-row-edit" onClick={() => openEdit(contact)} type="button">Edit</button>}
                         </div>
-                      </td>
+                      </td>}
                     </tr>
                   ))}
                   {!loading && !error && list.length === 0 && (
                     <tr>
-                      <td className="cash-empty-cell" colSpan={activeType === "suppliers" ? 6 : 4}>
+                      <td className="cash-empty-cell" colSpan={activeType === "suppliers" ? (hasEditActions ? 6 : 5) : (hasEditActions ? 4 : 3)}>
                         <span className="cash-empty-icon" aria-hidden="true">♙</span>
                         <strong>No {activeType} yet</strong>
                         <span>Add a {singular} to keep their details and ledger in one place.</span>
@@ -195,7 +200,7 @@ export default function ContactsRegister() {
                       </td>
                     </tr>
                   )}
-                  {loading && <tr><td className="transaction-register-loading" colSpan={activeType === "suppliers" ? 6 : 4}>Loading contacts…</td></tr>}
+                  {loading && <tr><td className="transaction-register-loading" colSpan={activeType === "suppliers" ? (hasEditActions ? 6 : 5) : (hasEditActions ? 4 : 3)}>Loading contacts…</td></tr>}
                 </tbody>
               </table>
             </div>

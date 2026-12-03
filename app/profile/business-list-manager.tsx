@@ -7,6 +7,7 @@ import type { BusinessListDefinition } from "./business-list-data";
 import { saveBusinessListEntries, useBusinessListSnapshot } from "./business-list-storage";
 import type { BusinessListRecord } from "./business-list-storage";
 import { notifyActionAlert } from "../components/action-alert";
+import { useWorkspacePermissions } from "../lib/permissions";
 
 type BusinessListManagerProps = {
   list: BusinessListDefinition;
@@ -18,6 +19,7 @@ type EditorState = {
 };
 
 export default function BusinessListManager({ list }: BusinessListManagerProps) {
+  const permissions = useWorkspacePermissions();
   const snapshot = useBusinessListSnapshot(list.id);
   const items = snapshot.items;
   const [editor, setEditor] = useState<EditorState | null>(null);
@@ -43,6 +45,7 @@ export default function BusinessListManager({ list }: BusinessListManagerProps) 
   };
 
   const openEdit = (index: number) => {
+    if (!permissions.canEditEntry) return;
     const item = snapshot.records[index];
     setDraft(item.name);
     setPhone(item.phone ?? "");
@@ -59,6 +62,7 @@ export default function BusinessListManager({ list }: BusinessListManagerProps) 
     if (!editor) {
       return;
     }
+    if (editor.mode === "edit" && !permissions.canEditEntry) return;
 
     const value = draft.trim();
     if (!value) {
@@ -99,6 +103,7 @@ export default function BusinessListManager({ list }: BusinessListManagerProps) 
   };
 
   const deleteItem = async (index: number) => {
+    if (!permissions.canDeleteEntry) return;
     const record = snapshot.records[index];
     if (!record?.id) {
       const message = "This item cannot be deleted because its database record is unavailable.";
@@ -183,7 +188,7 @@ export default function BusinessListManager({ list }: BusinessListManagerProps) 
                   <th scope="col">#</th>
                   <th scope="col">{list.itemLabel}</th>
                   <th scope="col">Status</th>
-                  <th scope="col">Action</th>
+                  {(permissions.canEditEntry || permissions.canDeleteEntry) && <th scope="col">Action</th>}
                 </tr>
               </thead>
               <tbody>
@@ -196,8 +201,8 @@ export default function BusinessListManager({ list }: BusinessListManagerProps) 
                         : item}
                     </td>
                     <td><span className="company-list-status">Available</span></td>
-                    <td>
-                      <button
+                    {(permissions.canEditEntry || permissions.canDeleteEntry) && <td>
+                      {permissions.canEditEntry && <button
                         aria-label={`Edit ${item}`}
                         className="company-list-row-edit"
                         disabled={snapshot.loading || isDeleting}
@@ -206,8 +211,8 @@ export default function BusinessListManager({ list }: BusinessListManagerProps) 
                       >
                         <span aria-hidden="true">✎</span>
                         Edit
-                      </button>
-                      <button
+                      </button>}
+                      {permissions.canDeleteEntry && <button
                         aria-label={`Delete ${item}`}
                         className="company-list-row-delete"
                         disabled={snapshot.loading || isDeleting}
@@ -216,13 +221,13 @@ export default function BusinessListManager({ list }: BusinessListManagerProps) 
                       >
                         <span aria-hidden="true">×</span>
                         Delete
-                      </button>
-                    </td>
+                      </button>}
+                    </td>}
                   </tr>
                 ))}
                 {items.length === 0 && (
                   <tr>
-                    <td className="cash-empty-cell" colSpan={4}>
+                    <td className="cash-empty-cell" colSpan={permissions.canEditEntry || permissions.canDeleteEntry ? 4 : 3}>
                       <span className="cash-empty-icon" aria-hidden="true">{list.icon}</span>
                       <strong>No {list.title.toLowerCase()} yet</strong>
                       <span>Add an item to make it available in your ERP forms.</span>
